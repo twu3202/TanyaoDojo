@@ -16,7 +16,8 @@ device = 'cuda:0'
 enable_cudnn_benchmark = true
 enable_amp = true
 enable_compile = true
-batch_size = 512
+# GPU 利用率:batch 1024 + 256宽,~10-12GB 显存,~2x 吞吐(RTX 6000 Ada 48GB)
+batch_size = 1024
 opt_step_every = 1
 save_every = 400
 test_every = 20000
@@ -51,7 +52,7 @@ gamma = 1
 pts = [6.0, 4.0, 2.0, 0.0]
 
 [resnet]
-conv_channels = 192
+conv_channels = 256
 num_blocks = 40
 
 [cql]
@@ -71,10 +72,10 @@ max_grad_norm = 0
 
 [optim.scheduler]
 # ⭐ Track A1 核心修复:cosine 退火 peak→final,覆盖整个 epoch
-peak = 1e-4
-final = 1e-5
+peak = 1.4e-4
+final = 1.4e-5
 warm_up_steps = 2000
-max_steps = 1210000
+max_steps = 605000
 
 [baseline.train]
 device = 'cuda:0'
