@@ -46,7 +46,7 @@ capacity = 4000             # replay buffer 容量(对局数), 按显存/吞吐�
 force_sequential = false
 
 [test_play]
-games = 2000               # test_play 规模; 真强度以周期性 100k 复式(one_vs_three)为准
+games = 800                # 2026-09-14 2000→800:只供崩溃保险(连续两次 < -8),800 局 SE≈3pt 足够;省约 2 分钟/周期
 log_dir = '/home/twu/Projects/better_mortal/runs/selfplay/test_play'
 
 [train_play.default]
@@ -62,7 +62,7 @@ globs = []                 # 在线不用离线数据; 从 drain 出来的自对
 file_index = '/home/twu/Projects/better_mortal/runs/selfplay/file_index.pth'
 file_batch_size = 1
 reserve_ratio = 0.0
-num_workers = 0
+num_workers = 12           # 2026-09-14 0→8→12:为 0 时 trainer 被单线程解析卡在 1.45 batch/s(GPU 约 5%)
 player_names_files = []
 num_epochs = 1000000000
 enable_augmentation = false
