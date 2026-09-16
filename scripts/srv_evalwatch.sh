@@ -21,6 +21,7 @@ run_seg() {  # name ck tag seg_start iters
   local K=$(cat $E/K 2>/dev/null || echo 2)   # 2026-09-16: 3 进程与 trainer 抢显存&CPU, 降到 2
   local t0=$(date +%s)
   say "START $tag $name s$s iters=$it K=$K"
+  export GPU_MEM_FRAC=${GPU_MEM_FRAC:-0.15} PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True   # 每进程封顶约 7GB
   bash $E/gpugate.sh ${NEED:-12000} 3600 || say "WARN 显存闸等待超时, 仍继续 $tag $name s$s"
   cd /home/twu/Better_mortal/jax_rl/mjai_bot
   for ((c=0; c<it; c+=2)); do echo $((s + c*100)); done | \
