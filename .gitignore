@@ -62,13 +62,10 @@ ROADMAP.md
 SETUP_NOTES.md
 TRACK_C_SELFPLAY.md
 TRAINING_PLAN.md
-SICHUAN_RL_PLAN.md
 MAHJAX_MIGRATION.md
 
 # Internal research reports and reviews: kept locally, not published
 research/
-/deploy/play/deployment.json
-/patches/sichuan_rulefix/run_chain.py
 
 # Internal documentation and local deployment build inputs
 docs/

@@ -4,8 +4,7 @@ TanyaoDojo is a research workbench for training mahjong AIs with our own pipelin
 main goal is in **Japanese riichi mahjong**: to beat **Mortal v4** (256ch × 54 blocks, 23.8M parameters, one of the
 strongest open-source riichi AIs) with a model trained end to end by this project. That means an offline base learned
 from human game logs, then our own online reinforcement learning. Fine-tuning v4's own weights is measured, but it does
-not count toward the goal. Two sister lines share the tooling: a fully GPU-vectorized JAX stack, and from-scratch RL
-for **Sichuan mahjong**.
+not count toward the goal. A fully GPU-vectorized JAX stack shares the riichi research tooling.
 
 > **License.** MIT at the root; `jax_rl/mjai_bot/` and the Mortal patches are AGPL-3.0 (they link libriichi or modify
 > upstream [Mortal](https://github.com/Equim-chan/Mortal)). See [LICENSING.md](LICENSING.md).
@@ -17,12 +16,6 @@ for **Sichuan mahjong**.
 >
 > **Evaluation module.** Counterfactual rollouts on the true walls, decision-level EV maps and luck control variates
 > live in a separate repository, [riichi-eval](https://github.com/twu3202/riichi-eval).
->
-> **Play Mahjong.** Play **102 rulesets** against one to three AI opponents, including Japanese riichi, Sichuan Xuezhan,
-> Hong Kong Old Style, Wuyi Single Wait and Shaoxing Hard Burst. English is the default, and the browser remembers
-> your language choice when you switch to Simplified Chinese. Every table has a rule-aware beginner AI. Trained models
-> are also available for riichi and Sichuan Xuezhan. [Play on Hugging Face](https://huggingface.co/spaces/Twu31/TanyaoDojo-Play)
-> · [Full ruleset list and deployment notes](deploy/play/README.md).
 >
 > **Analyze a position.** [🀄 What would the model discard?](https://huggingface.co/spaces/Twu31/TanyaoDojo-decisions) is an
 > interactive Space with the best own model (tpt 408k). It also serves `POST /v1/decisions`, a decision-model
@@ -39,20 +32,17 @@ All numbers are average placement points per hanchan against mortal_v4, at 100k 
 | Best offline base (q25: the 25% of games with the best-scoring players) | −1.95 ± 0.45, i.e. +0.55 ± 0.60 over the v11 base |
 | Fine-tuned from v4's own weights (A², reference only) | **+0.123 ± 0.101** over 1.1M games: the online recipe can lift a v4-strength model |
 | Mahjax line (JAX stack, behaviour-cloning base) | −4.66 ± 0.54 (line stopped) |
-| Sichuan, from scratch | beats the hand-written rule bot L1 by **+2.92 ± 0.57** (z 10.1) at 105M steps |
 
-## The three lines
+## Research lines
 
 | Line | Approach | Status |
 | --- | --- | --- |
 | **Value line** (main) | Mortal-architecture Q network, 192 × 40. Offline Monte-Carlo targets + CQL on 2.51M Tenhou Phoenix games (16 years), then online self-play value regression anchored to a frozen model | Active. Own best −0.64. A better offline base (+0.55) did not survive the first online stage; the online plateau at 408k is the open problem |
 | **Mahjax line** | Everything rebuilt in JAX from scratch: environment, observations, BC, PPO / league RL | Stopped 2026-09-11 at −4.66. Most valuable output: the objective-mismatch finding (below) |
-| **Sichuan line** | Pure RL from random initialization on a JAX Xuezhan environment, differential-tested against a reference implementation | P2 passed (beats L1); P3 paused after four interventions all measured zero |
 
 ## Evaluation protocol
 
-Every riichi number in this repository uses the same protocol, which has never been changed. The Sichuan line uses
-the same duplicate shape against its own rule-bot ladder.
+Every riichi number in this repository uses the same protocol, which has never been changed.
 
 - **Format.** Duplicate 1v3: the challenger takes each of the four seats on the same wall, and the other three seats
   are mortal_v4.
@@ -88,12 +78,6 @@ human stays silent (dama).
 
 ![rollout disagreements](figures/rollout_disagreements.png)
 
-**Sichuan from scratch, measured head-to-head against the strongest snapshot.**
-Learning finished around 50M steps. Against out-of-lineage opponents, steps ×6, capacity ×3.8, a GAE fix and dual-clip
-all measured zero after that.
-
-![sichuan curve](figures/sichuan_curve.png)
-
 **Evaluation economics.** A sequential test on seed groups makes the same promote / drop decisions as the current
 "12k gate, then 100k" rule for about half the games. Replaying 11 real comparisons, it played 436k games instead of
 924k.
@@ -105,9 +89,6 @@ all measured zero after that.
 - **The training objective must be the evaluation objective.** Four Mahjax RL runs failed because the reward was
   single-hand raw points, while the score is hanchan placement. A single-hand maximizer has no concept of fourth place.
   ([HISTORY.md](HISTORY.md))
-- **Rulers saturate silently, and self-lineage flatters.** A ruler against random opponents inverted the ordering
-  above +6. A curve measured against our own snapshots overstated external progress 2.3×. Claims now need an
-  out-of-lineage opponent and a positive control. ([HISTORY.md](HISTORY.md#sichuan-line-xuezhan-bloody-to-the-end-progress))
 - **Online gain came in stages, then stopped at 408k.** At 100k, the first online stage is worth about +0.6 over v11:
   rl1_best in July, and +0.68 ± 0.45 when replayed in the transfer test. The anchored stages after it added about
   +1.2 more, up to tpt 408k. Paired against 408k, every later variant was ≤ 0:
@@ -146,8 +127,6 @@ all measured zero after that.
 ## Recent experiments (newest first)
 
 All listed riichi screening runs ended without a promotion. Riichi training remains paused.
-On 2026-11-15, the user authorized a separate corrected-rule Sichuan baseline on the RTX 5060 Ti
-(two 50.33M-step seeds with fixed follow-up evaluations; see [the run design](patches/sichuan_rulefix/README.md)).
 A screening drop does not prove zero effect; dated claims that a whole direction is closed require this qualification.
 
 - **Pessimism dose** (closed, 11-11: dropped by SPRT at 5,000 groups). v11 was fine-tuned offline with a smaller
@@ -254,7 +233,6 @@ A screening drop does not prove zero effect; dated claims that a whole direction
 | `jax_rl/mjai_bot/` | Evaluation bridge and analysis tools, used by every line: `run_eval.py`, `group_ci.py`, `diag_*.py`, `seqtest.py`, data-quality and rollout tools (AGPL-3.0) |
 | `patches/` | One directory per value-line experiment: the patch to upstream Mortal, run and evaluation scripts, and a README with the pre-registration and the result |
 | `configs/`, `scripts/` | Value-line training configs and operation scripts |
-| `sichuan/`, `common/` | Sichuan line: rules reference implementation, JAX environment, rule-bot ladder, duplicate arena, PPO trainer, lookup tables |
 | `deploy/` | A Mortal-format bot shell for riichi.dev |
 | `artifacts/` | Small derived tables used by features |
 | `figures/` | The figures above and the script that draws them |
@@ -266,5 +244,4 @@ A screening drop does not prove zero effect; dated claims that a whole direction
 | [HISTORY.md](HISTORY.md) | The chronological project log, July to September 2026 |
 | [RESULTS.md](RESULTS.md) | Value-line results in detail, including the 100k tables |
 | [SETUP.md](SETUP.md) | Environment, upstream clones, data rebuilding, smoke checks |
-| [sichuan/RULES.md](sichuan/RULES.md) | Sichuan rules, frozen v0 |
 | [LICENSING.md](LICENSING.md) | Per-directory licensing |
