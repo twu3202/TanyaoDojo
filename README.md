@@ -18,17 +18,11 @@ for **Sichuan mahjong**.
 > **Evaluation module.** Counterfactual rollouts on the true walls, decision-level EV maps and luck control variates
 > live in a separate repository, [riichi-eval](https://github.com/twu3202/riichi-eval).
 >
-> **Play a full game.** [🀄 TanyaoDojo Mahjong](https://huggingface.co/spaces/Twu31/TanyaoDojo-Play) supports riichi hanchan,
-> Sichuan Xuezhan, two Hongzhong bonus profiles, Fangchenggang Hongzhong, Wenzhou Fangpao, Changsha Zhuanzhuan,
-> Taishun, Xuanhua, Shaanxi, Lishui Fangpao, Wenxi, Guilin Zhuanzhuan, Pook Dazhong, Shanxi Datang Tuidaohu,
-> no-flower Hong Kong Old Style, Macau Tournament Mahjong, Shangsi, Hundred-Tile Mahjong, Hezhou,
-> Liuzhou Exploding Fish, Guangzhou Three-Faan, Golden Island Guangdong, Guiliu Wake-Tile Mahjong,
-> Sichuan Xuezhan Exchange Three, Yunnan Xuezhan Flower Pig, Kaxinwu Continuous Wins, Suizhou Ka Wu Xing,
-> Xiangyang Ka Wu Xing, Shiyan Ka Wu Xing, JJ Three-Player Call Points, JJ Three-Player Multipliers and
-> Xiaogan Ka Wu Xing against two or three AI opponents.
-> The UI defaults to English,
-> with a persistent Simplified Chinese option; beginner heuristics and existing trained models are available.
-> Source and deployment notes: [`deploy/play/`](deploy/play/README.md).
+> **Play Mahjong.** Play **100 rulesets** against one to three AI opponents, including Japanese riichi, Sichuan Xuezhan,
+> Hong Kong Old Style, Tianjin Double Hun and Beijing Upstairs Hun. English is the default, and the browser remembers
+> your language choice when you switch to Simplified Chinese. Every table has a rule-aware beginner AI. Trained models
+> are also available for riichi and Sichuan Xuezhan. [Play on Hugging Face](https://huggingface.co/spaces/Twu31/TanyaoDojo-Play)
+> · [Full ruleset list and deployment notes](deploy/play/README.md).
 >
 > **Analyze a position.** [🀄 What would the model discard?](https://huggingface.co/spaces/Twu31/TanyaoDojo-decisions) is an
 > interactive Space with the best own model (tpt 408k). It also serves `POST /v1/decisions`, a decision-model
