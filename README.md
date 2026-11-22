@@ -18,8 +18,8 @@ for **Sichuan mahjong**.
 > **Evaluation module.** Counterfactual rollouts on the true walls, decision-level EV maps and luck control variates
 > live in a separate repository, [riichi-eval](https://github.com/twu3202/riichi-eval).
 >
-> **Play Mahjong.** Play **100 rulesets** against one to three AI opponents, including Japanese riichi, Sichuan Xuezhan,
-> Hong Kong Old Style, Tianjin Double Hun and Beijing Upstairs Hun. English is the default, and the browser remembers
+> **Play Mahjong.** Play **102 rulesets** against one to three AI opponents, including Japanese riichi, Sichuan Xuezhan,
+> Hong Kong Old Style, Wuyi Single Wait and Shaoxing Hard Burst. English is the default, and the browser remembers
 > your language choice when you switch to Simplified Chinese. Every table has a rule-aware beginner AI. Trained models
 > are also available for riichi and Sichuan Xuezhan. [Play on Hugging Face](https://huggingface.co/spaces/Twu31/TanyaoDojo-Play)
 > · [Full ruleset list and deployment notes](deploy/play/README.md).
