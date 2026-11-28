@@ -78,6 +78,8 @@ def main():
         "~/Projects/better_mortal/runs/leanjax_eval"))
     ap.add_argument("--seed-lo", type=int, default=14000)
     ap.add_argument("--seed-hi", type=int, default=15999)
+    ap.add_argument("--seed-key", type=int, metavar="KEY",
+                    help="only read logs whose filename has this seed key")
     ap.add_argument("--newer-than", type=float, default=0.0,
                     help="只取 mtime 晚于该 epoch 秒的文件(隔离本次 run 的日志)")
     ap.add_argument("--dump", default=None,
@@ -89,6 +91,7 @@ def main():
     args = ap.parse_args()
 
     groups = defaultdict(dict)
+    seed_keys = set()
     for p in glob.glob(os.path.join(args.log_dir, "*.json.gz")):
         m = NAME_RE.search(os.path.basename(p))
         if not m:
@@ -98,7 +101,15 @@ def main():
             continue
         if os.path.getmtime(p) < args.newer_than:
             continue
+        seed_key = int(m.group(2))
+        if args.seed_key is not None and seed_key != args.seed_key:
+            continue
+        seed_keys.add(seed_key)
         groups[seed][m.group(3)] = p
+
+    if args.strict and len(seed_keys) > 1:
+        print("INCOMPLETE: mixed seed keys; use --seed-key to select one")
+        raise SystemExit(2)
 
     full = {s: d for s, d in groups.items() if len(d) == 4}
     print(f"完整牌局组 = {len(full):,}  (局数 {4*len(full):,})")

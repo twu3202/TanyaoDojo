@@ -855,3 +855,39 @@ shrank (p90 ≤ 0.7×) then ran the first online stage exactly as A80k did, scre
 - **Verdict: drop.** Lowering the base's pessimism does not let the first online stage fix more. With Cal-QL's
   collapse, the offline conservative weight is set aside as a lever in both directions. Single-variable screens since
   10-19: 0 of 25.
+
+## Late November 2026 targets and deal-in risk
+
+### Temporal-difference targets under riichi pressure (2026-11-26)
+
+The paired training experiment replaced Monte Carlo targets with SARSA(λ = 0.95) for exposed discard decisions.
+For each of two training seeds, the control and candidate played the same fixed 4,000-game strength screen against
+Mortal v4. The score differences below are candidate minus control, in placement points per hanchan with
+group-level 95% confidence intervals.
+
+| Training repeat | Seed groups | Paired score difference |
+| --- | ---: | ---: |
+| 1 | 1,000 | −0.023 ± 0.548 |
+| 2 | 1,000 | −0.236 ± 0.582 |
+
+A separate terminal-return diagnostic covered 3,000 wall groups, of which 2,999 were eligible. The fitted
+policies changed 3 and 4 actions relative to their respective controls. Averaging the two paired differences
+within each wall group gave +0.0038 placement points, with a 95% interval of [−0.0049, +0.0124].
+The candidate missed the diagnostic gate and was dropped before independent replication and the fixed 12k evaluation.
+
+### Immediate high-cost deal-in calibration (2026-11-28)
+
+On synthetic tpt 408k versus Mortal v4 games, we selected one exposed discard decision per eligible four-rotation
+wall group. At each decision we replayed the two highest-ranked risky legal discards on the same wall. For each
+action we recorded whether it caused an immediate deal-in debit of at least 8,000 table points. Each panel used a separate
+fit and a held-out set of wall groups. The control used action Q values, rank, and shared public context. The paired
+variant added tile-specific public observation features while keeping the model family and regularization fixed.
+
+| Panel | Fit panel groups | Eligible held-out groups | Control log loss | With tile features | Paired log-loss reduction (95% CI) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 4,500 | 1,497 | 0.12442 | 0.13430 | −0.00987 [−0.01683, −0.00292] |
+| 2 | 3,000 | 1,199 | 0.10419 | 0.11644 | −0.01225 [−0.02032, −0.00418] |
+
+Log-loss reduction is control minus variant and the intervals use wall groups as the unit. The added feature
+block missed the calibration gate on both panels. This experiment measured immediate risk prediction, and no
+placement-strength benchmark was run for the variant.

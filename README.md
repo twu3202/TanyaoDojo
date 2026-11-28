@@ -1,37 +1,54 @@
 # TanyaoDojo
 
-TanyaoDojo is a research workbench for training mahjong AIs with our own pipelines and measuring them strictly. The
-main goal is in **Japanese riichi mahjong**: to beat **Mortal v4** (256ch × 54 blocks, 23.8M parameters, one of the
-strongest open-source riichi AIs) with a model trained end to end by this project. That means an offline base learned
-from human game logs, then our own online reinforcement learning. Fine-tuning v4's own weights is measured, but it does
-not count toward the goal. A fully GPU-vectorized JAX stack shares the riichi research tooling.
+TanyaoDojo is a research project for training four-player Japanese riichi mahjong agents. Its goal is to beat
+unmodified **Mortal v4** with a policy initialized and trained in this project. The main training pipeline learns an
+offline Q network from human games, then improves it through anchored online reinforcement learning. A separate,
+GPU-vectorized JAX pipeline explores behavior cloning and self-play.
 
-> **License.** MIT at the root; `jax_rl/mjai_bot/` and the Mortal patches are AGPL-3.0 (they link libriichi or modify
-> upstream [Mortal](https://github.com/Equim-chan/Mortal)). See [LICENSING.md](LICENSING.md).
->
-> **Data.** Tenhou game logs and anything derived from them are not distributed. [SETUP.md](SETUP.md) shows how to
-> rebuild from your own logs.
->
-> **Weights.** Four checkpoints are published at [🤗 Twu31/TanyaoDojo](https://huggingface.co/Twu31/TanyaoDojo).
->
-> **Evaluation module.** Counterfactual rollouts on the true walls, decision-level EV maps and luck control variates
-> live in a separate repository, [riichi-eval](https://github.com/twu3202/riichi-eval).
->
-> **Analyze a position.** [🀄 What would the model discard?](https://huggingface.co/spaces/Twu31/TanyaoDojo-decisions) is an
-> interactive Space with the best own model (tpt 408k). It also serves `POST /v1/decisions`, a decision-model
-> interface for any position given as an mjai log ([`decision_api.py`](jax_rl/mjai_bot/decision_api.py)).
+- **Try a position.** Use the [decision explorer](https://huggingface.co/spaces/Twu31/TanyaoDojo-decisions) or the
+  [mjai decision API](jax_rl/mjai_bot/decision_api.py) to inspect candidate discards from a position.
+- **Run a match.** Follow the [evaluation quick start](#evaluation-quick-start) and [setup guide](SETUP.md).
+- **Explore the research.** See the [results log](RESULTS.md), [experiment patches](patches/), and
+  [riichi-eval](https://github.com/twu3202/riichi-eval) for counterfactual rollouts, decision-level EV maps, and
+  variance reduction.
 
-## Where it stands (2026-11-11)
+## Benchmark snapshot
 
-All numbers are average placement points per hanchan against mortal_v4, at 100k games with a 95% CI, unless marked.
+Scores are mean placement points per hanchan against Mortal v4. Uncertainty is the half-width of the group-level
+95% confidence interval. The independently trained line has yet to reach the target.
 
-| | Result |
-| --- | --- |
-| **Goal: own pipeline ≥ v4** (point estimate ≥ +0.01 at 100k; CI > 0 to claim "beats") | **not reached yet** |
-| Best own model (offline base v11 + online RL, tpt 408k) | **−0.64 ± 0.46** |
-| Best offline base (q25: the 25% of games with the best-scoring players) | −1.95 ± 0.45, i.e. +0.55 ± 0.60 over the v11 base |
-| Fine-tuned from v4's own weights (A², reference only) | **+0.123 ± 0.101** over 1.1M games: the online recipe can lift a v4-strength model |
-| Mahjax line (JAX stack, behaviour-cloning base) | −4.66 ± 0.54 (line stopped) |
+| Model | Games | Score vs. Mortal v4 |
+| --- | ---: | ---: |
+| Best independently trained model, tpt 408k (v11 + online RL) | 100,000 | **−0.637 ± 0.458** |
+| Best offline base, q25 (top quarter of games by player quality) | 100,000 | −1.947 ± 0.451 |
+| A², fine-tuned from Mortal v4 weights (reference only) | 1,100,000 | +0.123 ± 0.101 |
+| Mahjax line, behavior-cloning base | 100,000 | −4.66 ± 0.54 |
+
+A benchmark claim that the independently trained model beats v4 requires the lower bound of the 95% interval to
+exceed zero. A² measures the effect of the online recipe on an already strong model and is excluded from that goal.
+See the [matched 100k scoreboard](RESULTS.md#october-2026-every-100k-on-the-same-25000-seed-groups).
+
+## Evaluation quick start
+
+Build the upstream Mortal engine and set up the Python environment using [SETUP.md](SETUP.md). From this checkout, run an
+eight-game CPU smoke test with a Mortal-format candidate and a separately obtained Mortal v4 checkpoint.
+
+```bash
+export MORTAL_DIR="/path/to/Mortal/mortal"
+export PYTHONPATH="$MORTAL_DIR"
+export MORTAL_V4="/path/to/mortal_v4.pth"
+candidate="/path/to/candidate.pth"
+logs="$(mktemp -d)"
+
+python jax_rl/mjai_bot/run_eval.py "$candidate" --challenger-type mortal \
+  --device cpu --amp off --games 8 --seed-start 10000 --seed-key 20260711 --log-dir "$logs"
+
+python jax_rl/mjai_bot/group_ci.py --strict --seed-key 20260711 \
+  --log-dir "$logs" --seed-lo 10000 --seed-hi 10001
+```
+
+The smoke test checks that both seeds have four finished rotations. For a benchmark, use the fixed seed ranges
+below with a fresh output directory per model and segment. Compare the candidate and control on the same seed groups.
 
 ## Research lines
 
@@ -42,20 +59,27 @@ All numbers are average placement points per hanchan against mortal_v4, at 100k 
 
 ## Evaluation protocol
 
-Every riichi number in this repository uses the same protocol, which has never been changed.
+Strength benchmarks use the following fixed settings. Diagnostic studies specify their own samples and units.
 
-- **Format.** Duplicate 1v3: the challenger takes each of the four seats on the same wall, and the other three seats
-  are mortal_v4.
-- **Fixed settings.** seed_key 20260711, seeds from 10000, pt [90, 45, 0, −135].
-- **Unit.** The seed group (four rotations). At 100k games the 95% CI is ±0.46 against v4, and ±0.56 for a paired
-  difference of two models on the same walls.
-- **Diagnostics.** Every evaluation also reports mechanism readouts: gap by phase, placement distribution, bust rate,
-  deal-in / riichi / call rates.
-- **Acceptance.** `group_ci.py --strict` refuses a run with a missing rotation or an unfinished game.
-- **Records.** A record needs the two-segment 12k at least; milestones use 100k.
-- **Screening** (from 2026-10-21). Candidate-vs-control comparisons stop early by a sequential test on seed groups
-  (SPRT 0 vs +1.0, α 0.025, β 0.2, looks every 4k games, cap 100k); a promote is confirmed on the fixed 100k
-  ([sequential_eval](patches/sequential_eval/README.md)).
+- **Format.** In duplicate 1v3, the challenger plays all four seats on the same seeded wall. The other three seats
+  use the frozen Mortal v4 baseline in each rotation.
+- **Fixed settings.** Use seed key `20260711` and placement points `[90, 45, 0, -135]`.
+- **Unit.** A seed group contains four finished games. Compute confidence intervals over group means, or over
+  within-group differences for a paired model comparison. Record the code revision, checkpoint hashes, and inference
+  precision alongside the result.
+- **Acceptance.** `group_ci.py --strict --seed-key 20260711` selects one seed key and rejects missing rotations and
+  unfinished games before exporting scores.
+- **Diagnostics.** Phase splits, placement, bust, deal-in, riichi, and call rates help explain changes in score.
+  Counterfactual diagnostics use [riichi-eval](https://github.com/twu3202/riichi-eval).
+
+| Purpose | Inclusive seed ranges | Groups | Games |
+| --- | --- | ---: | ---: |
+| Initial screen | `10000–10999` | 1,000 | 4,000 |
+| Fixed two-segment comparison | `10000–10999` and `14000–15999` | 3,000 | 12,000 |
+| Milestone | `10000–34999` | 25,000 | 100,000 |
+
+The 4,000-game segment and [sequential test](patches/sequential_eval/README.md) are screening tools. A finalized
+comparison needs at least the two fixed segments. Milestones use the fixed 100,000-game panel.
 
 ## Figures
 
@@ -126,8 +150,15 @@ human stays silent (dama).
 
 ## Recent experiments (newest first)
 
-All listed riichi screening runs ended without a promotion. Riichi training remains paused.
-A screening drop does not prove zero effect; dated claims that a whole direction is closed require this qualification.
+- **Immediate deal-in risk** (2026-11-28). Adding public tile features to a two-action risk model increased held-out
+  log loss by 7.9% and 11.8% on two synthetic panels. This measured predictive calibration.
+  [Method, sample sizes, and intervals](RESULTS.md#late-november-2026-targets-and-deal-in-risk).
+- **Temporal-difference targets under riichi pressure** (2026-11-26). Substituting SARSA(λ) for Monte Carlo targets on
+  exposed discards changed only 3 and 4 choices across the two fitted policies on 2,999 eligible diagnostic groups.
+  The paired score interval included zero in each 4k strength screen, and the candidate did not advance.
+  [Paired screens and terminal-return diagnostic](RESULTS.md#late-november-2026-targets-and-deal-in-risk).
+
+The earlier screening runs below ended without a promotion. Their verdicts apply to the tested settings and budgets.
 
 - **Pessimism dose** (closed, 11-11: dropped by SPRT at 5,000 groups). v11 was fine-tuned offline with a smaller
   conservative weight, plain CQL. A base went online only if its large Q gaps shrank (p90 ≤ 0.7×) without lifting
@@ -179,7 +210,7 @@ A screening drop does not prove zero effect; dated claims that a whole direction
   - Against C392k, on 16,000 groups each, July's step read +1.08 ± 0.56. The three replays read:
     - +0.07 ± 0.54 on the 5060 Ti;
     - −0.12 ± 0.55 in a second draw there;
-    - −0.15 ± 0.53 on trx with July's topology and card.
+    - −0.15 ± 0.53 on a separate workstation with July's topology and accelerator.
   - The topology contrast is −0.12 ± 0.48, so July's workers, freshness, pool and card add nothing measurable.
   - No replay's policy moved: riichi stayed at +2.07 to +2.95 pp, where July's fell to +0.58.
   - Reading set in advance: the July step was most likely a draw, and the C′ line closes
@@ -245,3 +276,12 @@ A screening drop does not prove zero effect; dated claims that a whole direction
 | [RESULTS.md](RESULTS.md) | Value-line results in detail, including the 100k tables |
 | [SETUP.md](SETUP.md) | Environment, upstream clones, data rebuilding, smoke checks |
 | [LICENSING.md](LICENSING.md) | Per-directory licensing |
+
+## Data, checkpoints, and licensing
+
+Tenhou game logs and derived datasets are excluded from this repository. Use [SETUP.md](SETUP.md#4-training-data)
+to rebuild datasets from logs you are authorized to use. The [public model card](https://huggingface.co/Twu31/TanyaoDojo)
+lists the released checkpoints and their formats. The benchmark table also covers research checkpoints.
+
+The original code is under MIT. The Mortal-linked evaluation bridge, upstream patches, and other AGPL-covered
+paths are listed in [LICENSING.md](LICENSING.md).

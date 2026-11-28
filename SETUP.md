@@ -68,12 +68,16 @@ EOF
 ## 3. Evaluation bridge dependency (libriichi, AGPL-3.0)
 
 ```bash
-git clone https://github.com/Equim-chan/Mortal ~/Mortal   # next to the repo root also works
-cd ~/Mortal/libriichi && cargo build --release            # produces libriichi.so
+git clone https://github.com/Equim-chan/Mortal "$HOME/Mortal"
+cd "$HOME/Mortal"
+cargo build -p libriichi --lib --release
+cp target/release/libriichi.so mortal/libriichi.so
 ```
 
-The evaluation scripts need `Mortal/mortal` on `PYTHONPATH`, plus a set of opponent weights in `baseline/` (the weights
-are not distributed with this repository; see upstream for how to request them).
+These commands target Linux and WSL. For dependencies and other platforms, see the
+[Mortal build guide](https://github.com/Equim-chan/Mortal/blob/main/docs/src/user/build.md). Set `MORTAL_DIR` and `PYTHONPATH`
+to the `mortal/` directory of that checkout, as shown in the [quick start](README.md#evaluation-quick-start).
+Provide your own Mortal v4 checkpoint through `MORTAL_V4`.
 
 ### 3.1 Anchored value fine-tuning patch (value line C', optional)
 
@@ -106,7 +110,8 @@ this project does not redistribute the raw logs or any datasets derived from the
 datasets yourself with [`jax_rl/data_bridge/make_bc_dataset.py`](jax_rl/data_bridge/make_bc_dataset.py):
 
 ```bash
-PYTHONPATH=~/mahjax python make_bc_dataset.py "<log glob>" <num games> <output dir> v2
+PYTHONPATH="$HOME/mahjax" python jax_rl/data_bridge/make_bc_dataset.py \
+  "/path/to/authorized-logs/*.mjson.gz" 100 ./data/bc v2
 ```
 
 ## 5. Smoke self-check
@@ -115,9 +120,27 @@ PYTHONPATH=~/mahjax python make_bc_dataset.py "<log glob>" <num games> <output d
 python jax_rl/mjai_bot/test_tracker_diff.py "<log glob>" 100 v2   # the observation diff should match exactly
 ```
 
-Evaluation acceptance: after a duplicate run, `group_ci.py --strict` must accept the log directory before any number
-from it is used. It exits 2 if a seed lacks one of its four rotations or a game has no `end_game`:
+## 6. Validate duplicate evaluation logs
+
+Run the [evaluation smoke test](README.md#evaluation-quick-start) first. For a fixed 12,000-game comparison,
+play two segments per candidate and control. Use 4,000 games starting at seed 10000 and 8,000 games starting
+at seed 14000, both with seed key 20260711. Give each model and segment its own log directory.
+
+After each segment, run `group_ci.py --strict --seed-key 20260711` and export one score dump. The command
+exits 2 without exporting scores if a group is missing a rotation or contains a game without a closing
+`end_game` event. With no explicit `--seed-key`, strict mode rejects directories containing several seed keys
+in the requested range.
 
 ```bash
-python jax_rl/mjai_bot/group_ci.py --strict --log-dir <eval log dir> --seed-lo 10000 --seed-hi 10999 --dump run.npz
+python jax_rl/mjai_bot/group_ci.py --strict --seed-key 20260711 \
+  --log-dir "$candidate_4k_logs" --seed-lo 10000 --seed-hi 10999 --dump candidate-4k.npz
 ```
+
+Use the same command for the other three log directories. For the 8,000-game segment, set
+`--seed-lo 14000 --seed-hi 15999`. Then calculate the paired difference on the matching groups.
+
+```bash
+python jax_rl/mjai_bot/merge12k.py control-4k.npz candidate-4k.npz control-8k.npz candidate-8k.npz
+```
+
+Check that the merged output reports 3,000 groups. Keep game logs and score dumps local.

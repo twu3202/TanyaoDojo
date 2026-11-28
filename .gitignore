@@ -6,6 +6,7 @@ data/
 *.mjlog.gz
 *.jsonl
 *.jsonl.gz
+*.json.gz
 *.parquet
 /artifacts/deal_in_table_v0.json
 
