@@ -38,12 +38,12 @@ export MORTAL_DIR="/path/to/Mortal/mortal"
 export PYTHONPATH="$MORTAL_DIR"
 export MORTAL_V4="/path/to/mortal_v4.pth"
 candidate="/path/to/candidate.pth"
-logs="$(mktemp -d)"
+logs="$(mktemp -d)/games"
 
-python jax_rl/mjai_bot/run_eval.py "$candidate" --challenger-type mortal \
+python jax_rl/mjai_bot/run_eval.py "$candidate" --record-provenance --challenger-type mortal \
   --device cpu --amp off --games 8 --seed-start 10000 --seed-key 20260711 --log-dir "$logs"
 
-python jax_rl/mjai_bot/group_ci.py --strict --seed-key 20260711 \
+python jax_rl/mjai_bot/group_ci.py --strict --require-provenance --seed-key 20260711 \
   --log-dir "$logs" --seed-lo 10000 --seed-hi 10001
 ```
 
@@ -67,8 +67,8 @@ Strength benchmarks use the following fixed settings. Diagnostic studies specify
 - **Unit.** A seed group contains four finished games. Compute confidence intervals over group means, or over
   within-group differences for a paired model comparison. Record the code revision, checkpoint hashes, and inference
   precision alongside the result.
-- **Acceptance.** `group_ci.py --strict --seed-key 20260711` selects one seed key and rejects missing rotations and
-  unfinished games before exporting scores.
+- **Acceptance.** `group_ci.py --strict --seed-key 20260711` checks internal seed and player identities and rejects incomplete or duplicate rotations.
+  Verify the runner receipt with `--require-provenance` before accepting a new fixed benchmark.
 - **Diagnostics.** Phase splits, placement, bust, deal-in, riichi, and call rates help explain changes in score.
   Counterfactual diagnostics use [riichi-eval](https://github.com/twu3202/riichi-eval).
 
@@ -80,6 +80,27 @@ Strength benchmarks use the following fixed settings. Diagnostic studies specify
 
 The 4,000-game segment and [sequential test](patches/sequential_eval/README.md) are screening tools. A finalized
 comparison needs at least the two fixed segments. Milestones use the fixed 100,000-game panel.
+
+## Matched rotation experiment
+
+A duplicate wall supplies four trajectories, one for each seat occupied by the challenger. How much
+does a policy head learn from visiting those other seats? The [rotation trainer](jax_rl/mjai_bot/rotation_train.py)
+compares two ways of spending the same update budget. Both heads start from zero on frozen features.
+One repeats the same seat four times. The other sees that seat once, then visits each remaining seat.
+A third, unchanged policy provides a reference in the arena.
+
+For each block of 100 walls, the trainer matches the row counts across relative seats by hashing
+wall, seat and decision index. Both arms share the first epoch and the same five-fold, wall-held-out
+baseline. The trainer checks that the first epoch produced identical parameters before continuing.
+Use the [feature contract and commands](SETUP.md#7-compare-rotation-coverage) to run the experiment
+with locally generated games. The heads are evaluated in full games against three fixed opponents.
+The benchmark table above only tracks completed strength evaluations.
+
+For a one-discard diagnostic, specify the trigger before play. Take the first eligible decision in
+each rotation and include zero for a rotation with no trigger. Choosing uniformly from all opportunities
+in a finished game instead measures a conditional effect that depends on the length of that game.
+[Replay checks](jax_rl/mjai_bot/replay_checks.py) select entire walls for singleton checks across
+all alternatives and future draws. A failed replay invalidates the observation.
 
 ## Figures
 

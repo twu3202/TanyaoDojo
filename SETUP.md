@@ -126,13 +126,18 @@ Run the [evaluation smoke test](README.md#evaluation-quick-start) first. For a f
 play two segments per candidate and control. Use 4,000 games starting at seed 10000 and 8,000 games starting
 at seed 14000, both with seed key 20260711. Give each model and segment its own log directory.
 
-After each segment, run `group_ci.py --strict --seed-key 20260711` and export one score dump. The command
-exits 2 without exporting scores if a group is missing a rotation or contains a game without a closing
-`end_game` event. With no explicit `--seed-key`, strict mode rejects directories containing several seed keys
-in the requested range.
+Pass `--record-provenance` to `run_eval.py` with a fresh `--log-dir` for each model and segment.
+The runner writes `run.json` after all rotations finish. It records checkpoint and source hashes, the
+effective inference settings, the arena placement histogram, and a digest of the finished log inventory.
+Check the champion digest against your independently verified, unmodified Mortal v4 checkpoint.
+Using the same digest across runs establishes consistency, but cannot establish the origin of that file.
+
+After each segment, verify the receipt and export the group scores. Strict validation checks each
+log's internal seed, player identities, and hand and game boundaries. It rejects duplicate or missing
+rotations, then verifies the log digest and compares the reconstructed placements with the arena histogram.
 
 ```bash
-python jax_rl/mjai_bot/group_ci.py --strict --seed-key 20260711 \
+python jax_rl/mjai_bot/group_ci.py --strict --require-provenance --seed-key 20260711 \
   --log-dir "$candidate_4k_logs" --seed-lo 10000 --seed-hi 10999 --dump candidate-4k.npz
 ```
 
@@ -140,7 +145,57 @@ Use the same command for the other three log directories. For the 8,000-game seg
 `--seed-lo 14000 --seed-hi 15999`. Then calculate the paired difference on the matching groups.
 
 ```bash
-python jax_rl/mjai_bot/merge12k.py control-4k.npz candidate-4k.npz control-8k.npz candidate-8k.npz
+python jax_rl/mjai_bot/merge12k.py --require-provenance control-4k.npz candidate-4k.npz control-8k.npz candidate-8k.npz
 ```
 
 Check that the merged output reports 3,000 groups. Keep game logs and score dumps local.
+
+For the milestone, name each dump `<prefix>_s<first>_gpufp32.npz` and pass the two prefixes.
+
+```bash
+python jax_rl/mjai_bot/pair100k.py control candidate --directory "$dumps" --require-provenance
+```
+
+Both sides must contain every seed from 10000 through 34999 exactly once. Fixed comparisons verify
+the execution settings, weight identities, raw placements and four-seat means. Use `--amp off`
+to disable PyTorch AMP and TF32. The online ranking histogram provides the point estimate.
+Use the reconstructed group means for confidence intervals.
+
+## 7. Compare rotation coverage
+
+The matched trainer accepts feature blocks extracted locally from four-seat, self-generated 1v3 play.
+Use a training seed key disjoint from the fixed benchmark. Keep the frozen encoder, opponent, precision
+and action convention identical across all rotations. On ordinary discards with at least two legal
+tiles and no other legal action, play the native runner-up with probability 0.05 and the top tile
+otherwise. Exclude the second kan-selection pass. For training, keep only decisions where the two
+highest legal Q values differ by at most 0.05.
+Verify the chosen action, mask, terminal score and complete game boundaries before extraction.
+
+Each file `b000.npz`, `b001.npz`, … covers the next 100 wall seeds. Store numeric NumPy arrays
+without pickled objects. The input has two scalars, `first` (the first wall in that block) and
+`key` (the training seed key), and the following aligned rows.
+
+| Field | Shape | Meaning |
+| --- | --- | --- |
+| `wall`, `seat`, `index` | each [N] | Wall seed, absolute seat 0–3, zero-based eligible near-tie index within that game |
+| `x` | [N, 1024] | FP32 frozen, non-oracle encoder output before the action |
+| `choices` | [N, 3] | Top and second legal discard IDs (0–36), then 1 if the second was played or 0 otherwise |
+| `bucket` | [N] | Four times the zero-based hand index capped at 8, plus the seat's zero-based rank at hand start |
+| `reward` | [N] | Final placement points divided by 45, one of 2, 1, 0, −3 |
+
+```bash
+python jax_rl/mjai_bot/rotation_train.py "$features" "$output" \
+  --first "$first" --groups "$groups" --key "$training_key" --device cuda:0
+```
+
+Use a dedicated output directory. Retrying the same command resumes at a block boundary.
+The trainer saves `repeat.pth`, `rotate.pth` and a local `fit.json` receipt. The two heads have
+the same number of optimizer updates including partial batches. A wall's four rotations stay
+in the same fold. The shared baseline uses only the initial seat of other folds.
+
+For an arena run, add `--rotation-head "$output/rotate.pth"` or `--rotation-head "$output/repeat.pth"`
+to the Mortal challenger command with `--amp off`. Use the same base checkpoint for all three arms.
+Omit the head to run the frozen reference. The switch uses a log-odds increment of at least
+`log(1.1)` on the near-tie subset. This is a deterministic action rule. A small change to the
+training probability can trigger a full switch, so measure switching frequency and compare both
+heads to the base on fresh walls before considering a benchmark.

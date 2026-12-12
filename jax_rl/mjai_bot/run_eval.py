@@ -12,12 +12,14 @@ import argparse
 import os
 import sys
 import time
+import subprocess
 from pathlib import Path
 
-# 服务器(/home/twu)与本机(/home/r)路径不同:用环境变量覆盖,默认保持本机不变
-MORTAL_DIR = os.environ.get("MORTAL_DIR", "/home/r/Projects/better_mortal/Mortal/mortal")
+PROJECT = Path.home() / "Projects" / "better_mortal"
+MORTAL_DIR = os.environ.get("MORTAL_DIR", str(PROJECT / "Mortal" / "mortal"))
 sys.path.insert(0, MORTAL_DIR)
-import prelude  # noqa: F401  (logging/torch 前置)
+if eval_lib := os.environ.get("RIICHI_EVAL_LIBRIICHI"):
+    sys.path.insert(0, eval_lib)
 import numpy as np
 import torch
 from model import Brain, DQN
@@ -29,7 +31,9 @@ sys.path.insert(0, str(HERE.parent))
 # LeanJaxEngine 延迟到真用时才导入:它拖进 jax/mahjax,而 Mortal 格式挑战者只需要 torch+libriichi,
 # 服务器上的 Mortal venv 没装 jax。
 
+import libriichi
 from libriichi.arena import OneVsThree
+from eval_provenance import file_sha256, write_receipt
 
 PTS = np.array([90.0, 45.0, 0.0, -135.0])
 
@@ -100,11 +104,11 @@ def main():
     ap.add_argument("--seed-start", type=int, default=10000)
     ap.add_argument("--seed-key", type=int, default=20260711)
     ap.add_argument("--champion",
-                    default=os.environ.get("MORTAL_V4", "/home/r/Projects/better_mortal/baseline/mortal_v4.pth"))
+                    default=os.environ.get("MORTAL_V4", str(PROJECT / "baseline" / "mortal_v4.pth")))
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--amp", default="auto", choices=("auto", "on", "off"),
                     help="Mortal 引擎的 AMP。auto=GPU 开/CPU 关(历史口径);off=GPU 上也走 fp32")
-    ap.add_argument("--log-dir", default="/home/r/Projects/better_mortal/runs/leanjax_eval")
+    ap.add_argument("--log-dir", default=str(PROJECT / "runs" / "leanjax_eval"))
     ap.add_argument("--channels", type=int, default=128)
     ap.add_argument("--blocks", type=int, default=6)
     ap.add_argument("--obs", default="lean", choices=("lean", "v2"))
@@ -113,13 +117,55 @@ def main():
                          "ensemble = params 为逗号分隔的多个 Mortal 格式权重,均值 Q 集成")
     ap.add_argument("--challenger-name", default=None,
                     help="写进牌谱 names 的名字;必须 != mortal-v4,否则 diag_gap 找不到挑战者座位")
+    ap.add_argument("--record-provenance", action="store_true",
+                    help="create a fresh log directory and write a run receipt after all rotations complete")
+    ap.add_argument("--rotation-head", help="paired discard head, requires a Mortal challenger and --amp off")
     args = ap.parse_args()
-
+    if args.rotation_head and (args.challenger_type != "mortal" or args.amp != "off"):
+        ap.error("--rotation-head requires --challenger-type mortal --amp off")
+    if args.amp == "off":
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.backends.cudnn.allow_tf32 = False
+    if args.games <= 0 or args.games % 4 or args.iters <= 0:
+        ap.error("--games must be a positive multiple of 4 and --iters must be positive")
+    run = None
+    if args.record_provenance:
+        directory = Path(args.log_dir)
+        try:
+            directory.mkdir(parents=True, exist_ok=False)
+        except FileExistsError:
+            ap.error("--record-provenance requires a fresh --log-dir")
+        result = subprocess.run(["git", "-C", str(HERE), "rev-parse", "HEAD"],
+                                text=True, capture_output=True)
+        params = args.params.split(",") if args.challenger_type == "ensemble" else [args.params]
+        sources = [Path(__file__), HERE / "eval_provenance.py", Path(MORTAL_DIR) / "engine.py",
+                   Path(MORTAL_DIR) / "model.py", Path(libriichi.__file__)]
+        if args.rotation_head:
+            params.append(args.rotation_head)
+        if args.challenger_type == "mortal":
+            sources.extend((HERE / "rotation_train.py", HERE / "rotation_policy.py"))
+        native = sys.modules.get("libriichi.libriichi")
+        if native is not None and native.__file__ != libriichi.__file__:
+            sources.append(Path(native.__file__))
+        if args.challenger_type == "leanjax":
+            sources.extend((HERE / "jax_engine.py", HERE.parent / "net_lean.py",
+                            HERE.parent / ("obs_lean.py" if args.obs == "lean" else "obs_v2.py")))
+        run = {"first": args.seed_start, "groups": args.games // 4 * args.iters,
+               "seed_key": args.seed_key, "pts": PTS.tolist(), "device": args.device,
+               "args_amp": args.amp, "challenger_type": args.challenger_type,
+               "challenger_sha256": [file_sha256(path) for path in params],
+               "champion_sha256": file_sha256(args.champion),
+               "code_commit": result.stdout.strip() if result.returncode == 0 else None,
+               "source_sha256": {path.name: file_sha256(path) for path in sources},
+               "torch_version": str(torch.__version__)}
     cap_gpu_mem(args.device)
     cham = load_champion(args.champion, args.device, args.amp)
     if args.challenger_type == "mortal":
         chal = load_champion(args.params, args.device, args.amp)
         chal.name = args.challenger_name or "challenger"
+        if args.rotation_head:
+            from rotation_policy import install, load_head
+            install(chal, load_head(args.rotation_head, args.device), libriichi)
     elif args.challenger_type == "ensemble":
         chal = EnsembleEngine([load_champion(p, args.device, args.amp) for p in args.params.split(",")],
                               name=args.challenger_name or "ensemble")
@@ -127,7 +173,13 @@ def main():
         from jax_engine import LeanJaxEngine
         chal = LeanJaxEngine(args.params, name=args.challenger_name or "leanjax",
                              channels=args.channels, blocks=args.blocks, obs=args.obs)
-    assert chal.name != cham.name, "挑战者与冠军同名 -> 牌谱里分不出座位"
+    if chal.name == cham.name:
+        ap.error("challenger and champion must have distinct names")
+    if run is not None:
+        run.update(challenger_name=chal.name, champion_name=cham.name,
+                   challenger_amp=getattr(chal, "enable_amp", None), champion_amp=cham.enable_amp,
+                   tf32_matmul=torch.backends.cuda.matmul.allow_tf32,
+                   tf32_cudnn=torch.backends.cudnn.allow_tf32)
     seeds_per_iter = args.games // 4
     total = np.zeros(4, np.int64)
     t0 = time.time()
@@ -138,20 +190,24 @@ def main():
             challenger=chal, champion=cham,
             seed_start=(seed, args.seed_key), seed_count=seeds_per_iter,
         ))
+        if rankings.shape != (4,) or rankings.sum() != args.games or (rankings < 0).any():
+            raise ValueError("Incomplete arena rankings")
         total += rankings
         n = total.sum()
         avg_rank = total @ np.arange(1, 5) / n
         avg_pt = total @ PTS / n
-        # 每局 pt 方差 → 95% CI
-        per_game = np.repeat(PTS, total)
-        ci = 1.96 * per_game.std(ddof=1) / np.sqrt(n) if n > 1 else 0.0
         print(f"[iter {i}] n={n} rankings={total.tolist()} avg_rank={avg_rank:.4f} "
-              f"avg_pt={avg_pt:+.3f}±{ci:.3f} "
+              f"avg_pt={avg_pt:+.3f} "
               f"fallback={getattr(chal, 'fallback_count', 0)}/{getattr(chal, 'decision_count', 0)} "
               f"({time.time()-t0:.0f}s)", flush=True)
         if isinstance(chal, EnsembleEngine):
             print(f"[iter {i}] ensemble differs from member 0 on {chal.disagree_count}/{chal.decision_count} "
                   f"engine decisions", flush=True)
+    if run is not None:
+        if total.sum() != 4 * run["groups"]:
+            raise ValueError("Arena returned an incomplete placement histogram")
+        run["rankings"] = total.tolist()
+        write_receipt(args.log_dir, run)
 
 
 if __name__ == "__main__":
