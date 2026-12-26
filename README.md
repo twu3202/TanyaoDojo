@@ -5,6 +5,7 @@ unmodified **Mortal v4** with a policy initialized and trained in this project. 
 offline Q network from human games, then improves it through anchored online reinforcement learning. A separate,
 GPU-vectorized JAX pipeline explores behavior cloning and self-play.
 
+- **Check a result on CPU.** [Recompute three paired screens](#riichi-or-dama) without a model or game engine.
 - **Try a position.** Use the [decision explorer](https://huggingface.co/spaces/Twu31/TanyaoDojo-decisions) or the
   [mjai decision API](jax_rl/mjai_bot/decision_api.py) to inspect candidate discards from a position.
 - **Run a match.** Follow the [evaluation quick start](#evaluation-quick-start) and [setup guide](SETUP.md).
@@ -14,19 +15,45 @@ GPU-vectorized JAX pipeline explores behavior cloning and self-play.
 
 ## Benchmark snapshot
 
-Scores are mean placement points per hanchan against Mortal v4. Uncertainty is the half-width of the group-level
-95% confidence interval. The independently trained line has yet to reach the target.
+Scores are mean placement points per hanchan against Mortal v4. The ± values give the half-widths of
+the reported 95% confidence intervals. The two 100k rows use complete four-seat wall groups.
+The independently trained line has yet to reach the target.
 
 | Model | Games | Score vs. Mortal v4 |
 | --- | ---: | ---: |
 | Best independently trained model, tpt 408k (v11 + online RL) | 100,000 | **−0.637 ± 0.458** |
-| Best offline base, q25 (top quarter of games by player quality) | 100,000 | −1.947 ± 0.451 |
+| Highest offline point estimate, q25 (top quarter by player quality) | 100,000 | −1.947 ± 0.451 |
 | A², fine-tuned from Mortal v4 weights (reference only) | 1,100,000 | +0.123 ± 0.101 |
-| Mahjax line, behavior-cloning base | 100,000 | −4.66 ± 0.54 |
 
 A benchmark claim that the independently trained model beats v4 requires the lower bound of the 95% interval to
 exceed zero. A² measures the effect of the online recipe on an already strong model and is excluded from that goal.
-See the [matched 100k scoreboard](RESULTS.md#october-2026-every-100k-on-the-same-25000-seed-groups).
+The separate Mahjax behavior-cloning run scored −4.66 ± 0.54 over 100,000 games. That [historical interval](HISTORY.md)
+used individual games as its sampling unit. See the [matched 100k scoreboard](RESULTS.md#october-2026-every-100k-on-the-same-25000-seed-groups).
+
+## Riichi or dama?
+
+When the discard stays the same, is it worth changing the decision to declare riichi?
+We tested three decision rules on separate panels of 3,200 walls each, with tpt 408k playing
+against three copies of Mortal v4. Each rule could change one decision per rotation.
+After that decision, tpt 408k played out the game.
+
+| Change to the pooled decision head | Placement points vs. the pooled head | 95% interval |
+| --- | ---: | ---: |
+| Require agreement across two training splits | −0.025 | [−0.238, +0.188] |
+| Remove the explicit Q-gap prior | +0.007 | [−0.254, +0.269] |
+| Add 12 interactions between hand and table features | +0.081 | [−0.127, +0.289] |
+
+None reached the +0.40 threshold against the pooled head. The full-policy benchmark above
+remains unchanged. Recompute all three contrasts, including the comparison with native play,
+from the [aggregate statistics](artifacts/riichi_screens.json) with Python 3.10+.
+
+```bash
+python3 jax_rl/mjai_bot/riichi_screen.py --published
+```
+
+The [results log](RESULTS.md#december-2026-riichi-declaration-screens) explains the thresholds
+and counts which replay requests could have been saved. The [input format](SETUP.md#8-recompute-the-riichi-screens)
+lets you score your own complete panels locally.
 
 ## Evaluation quick start
 
@@ -54,7 +81,7 @@ below with a fresh output directory per model and segment. Compare the candidate
 
 | Line | Approach | Status |
 | --- | --- | --- |
-| **Value line** (main) | Mortal-architecture Q network, 192 × 40. Offline Monte-Carlo targets + CQL on 2.51M Tenhou Phoenix games (16 years), then online self-play value regression anchored to a frozen model | Active. Own best −0.64. A better offline base (+0.55) did not survive the first online stage; the online plateau at 408k is the open problem |
+| **Value line** (main) | Mortal-architecture Q network, 192 × 40. Offline Monte-Carlo targets + CQL on 2.51M Tenhou Phoenix games (16 years), then online self-play value regression anchored to a frozen model | Active. Own best −0.64. No tested continuation has reliably improved on tpt 408k |
 | **Mahjax line** | Everything rebuilt in JAX from scratch: environment, observations, BC, PPO / league RL | Stopped 2026-09-11 at −4.66. Most valuable output: the objective-mismatch finding (below) |
 
 ## Evaluation protocol
@@ -94,7 +121,9 @@ wall, seat and decision index. Both arms share the first epoch and the same five
 baseline. The trainer checks that the first epoch produced identical parameters before continuing.
 Use the [feature contract and commands](SETUP.md#7-compare-rotation-coverage) to run the experiment
 with locally generated games. The heads are evaluated in full games against three fixed opponents.
-The benchmark table above only tracks completed strength evaluations.
+With `--rotation-head`, the evaluator reports how often the challenger actually changed its discard
+and how often the fitted head assigned the runner-up less than 6% probability on those switches. The [run receipt](SETUP.md#7-compare-rotation-coverage)
+records these counts when requested.
 
 For a one-discard diagnostic, specify the trigger before play. Take the first eligible decision in
 each rotation and include zero for a rotation with no trigger. Choosing uniformly from all opportunities
@@ -104,10 +133,11 @@ all alternatives and future draws. A failed replay invalidates the observation.
 
 ## Figures
 
-**Every riichi model with a full 100k on the same walls.**
-Online RL took the v11 base from −2.50 to −0.64. Every later online variant landed within noise of that. Among offline
-bases, only selecting games by player quality moved the needle; capacity, augmentation and longer training did not.
-One online stage of 80k batches brings v11 and the selected base q25 to the same −1.82.
+**Riichi model comparison.** Most entries share the 100k panel. A² uses 1.1M games.
+The Mahjax interval treats individual games as independent observations.
+The highest-scoring online checkpoint in the v11 lineage reached −0.64, up from −2.50.
+The q25 offline selection scored +0.55 ± 0.60 relative to v11. After 80k online batches,
+both bases scored about −1.82.
 
 ![riichi scoreboard](figures/riichi_scoreboard.png)
 
@@ -143,9 +173,9 @@ human stays silent (dama).
   - 40k more steps −0.30.
 
   ([RESULTS.md](RESULTS.md), [stage1_explore](patches/stage1_explore/README.md), [calibrated_anchor](patches/calibrated_anchor/README.md))
-- **The offline base improves through data quality, not size.**
+- **Offline ablations gave mixed results.** The q25 estimate missed the pre-registered z ≥ 2 threshold.
 
-  | Change to the v11 base | Effect at 100k |
+  | Change to the v11 base | Paired difference at 100k unless specified |
   | --- | --- |
   | v4-sized network (B1) | −0.18 ± 0.62 |
   | symmetry augmentation | +0.00 ± 0.60 |
@@ -156,20 +186,25 @@ human stays silent (dama).
 
   ([data_quality](patches/data_quality/README.md), [majsoul_data](patches/majsoul_data/README.md),
   [symmetry_augmentation](patches/symmetry_augmentation/README.md))
-- **That offline gain does not survive the first online stage.** v11 and q25 each trained 80k online batches with
-  the same recipe and ended level: q25 online − v11 online = −0.00 ± 0.60. Online RL moved v11 by +0.68 and q25 by
-  +0.13 (interaction −0.55, z −1.74). Both still trail 408k by 1.2, all of it in defence and in position before South
-  4 ([online_transfer](patches/online_transfer/README.md)).
-- **The remaining gap is in a few decision types.** Counterfactual EV maps against v4 put most of our lineage's
-  deficit in push/fold (−0.15) and riichi judgement (−0.18). Ordinary tile choice costs about zero.
+- **The first online stage left no clear difference between q25 and v11.** With the same recipe and 80k batches,
+  the paired difference was −0.00 ± 0.60. Online RL moved v11 by +0.68 and q25 by +0.13
+  (interaction −0.55, z −1.74). Both remained about 1.2 points behind 408k
+  ([online transfer](patches/online_transfer/README.md)).
+- **Where to look next.** A hand-level value model flagged pushing against riichi (−0.148 ± 0.075)
+  and declaring riichi when v4 declined (−0.117 ± 0.094). The ordinary discard estimate was too
+  imprecise to rule out a meaningful effect (+0.043 ± 0.344). See [the scope of Step 0](RESULTS.md#step-0-interpretation).
 - **Measurement is the bottleneck.**
-  - The paired per-group SD is 45 pt, so a 0.5-pt effect needs about 200–250k games to resolve. A 2-pt effect needs
-    under 10k.
+  - Precision depends on the paired per-group standard deviation. At an SD of 45 points,
+    a nominal 95% half-width of 0.5 takes roughly 31,120 groups (124,480 games).
+    Resolving an effect with high power takes more games.
   - Making a large effect is cheaper than measuring a small one.
   - A sequential test halves the cost of the decisions we already make. It is the screening rule from 2026-10-21
     ([sequential_eval](patches/sequential_eval/README.md)).
 
 ## Recent experiments (newest first)
+
+- **Riichi declaration screens** (2026-12-26). Three paired tests missed the threshold for replication.
+  [Decision rules and paired intervals](RESULTS.md#december-2026-riichi-declaration-screens).
 
 - **Immediate deal-in risk** (2026-11-28). Adding public tile features to a two-action risk model increased held-out
   log loss by 7.9% and 11.8% on two synthetic panels. This measured predictive calibration.
@@ -179,7 +214,10 @@ human stays silent (dama).
   The paired score interval included zero in each 4k strength screen, and the candidate did not advance.
   [Paired screens and terminal-return diagnostic](RESULTS.md#late-november-2026-targets-and-deal-in-risk).
 
-The earlier screening runs below ended without a promotion. Their verdicts apply to the tested settings and budgets.
+<details>
+<summary>Earlier screens and ablations (October and November 2026)</summary>
+
+The verdicts below apply to the tested settings and budgets.
 
 - **Pessimism dose** (closed, 11-11: dropped by SPRT at 5,000 groups). v11 was fine-tuned offline with a smaller
   conservative weight, plain CQL. A base went online only if its large Q gaps shrank (p90 ≤ 0.7×) without lifting
@@ -277,6 +315,8 @@ The earlier screening runs below ended without a promotion. Their verdicts apply
 - **Evaluation throughput** (done, 10-21). Four processes with per-process thread caps play 1.55× the games per hour
   of the old layout, with every game byte-identical ([eval_throughput](patches/eval_throughput/README.md)).
 
+</details>
+
 ## Repository layout
 
 | Path | Contents |
@@ -286,7 +326,7 @@ The earlier screening runs below ended without a promotion. Their verdicts apply
 | `patches/` | One directory per value-line experiment: the patch to upstream Mortal, run and evaluation scripts, and a README with the pre-registration and the result |
 | `configs/`, `scripts/` | Value-line training configs and operation scripts |
 | `deploy/` | A Mortal-format bot shell for riichi.dev |
-| `artifacts/` | Small derived tables used by features |
+| `artifacts/` | Published screen summaries and instructions for local feature tables |
 | `figures/` | The figures above and the script that draws them |
 
 **Documents.**

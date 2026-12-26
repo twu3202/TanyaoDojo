@@ -9,7 +9,7 @@ import torch
 
 from replay_checks import audit_wall, first_trigger, verify_branches, wall_mean
 from rotation_train import fit, held_out_centers, initial_seat, matched_indices
-from rotation_policy import proposals
+from rotation_policy import RotationCounts, install, proposals
 
 
 class RotationTest(unittest.TestCase):
@@ -70,6 +70,60 @@ class RotationTest(unittest.TestCase):
         *_, switches, probabilities = proposals(obs, mask, phi, q, torch.nn.Identity(), 1)
         self.assertEqual(switches.tolist(), [True, False, False])
         self.assertAlmostEqual(float(probabilities[0]), .05497, places=4)
+
+    def test_empty_rotation_rates(self):
+        counts = RotationCounts("cpu")
+        empty = counts.summary()
+        self.assertIsNone(empty["switch_rate"])
+        self.assertIsNone(empty["mean_switched_probability"])
+        self.assertIsNone(empty["below_six_percent_rate"])
+        counts.update(torch.tensor([True]), torch.tensor([False]), torch.tensor([.05]))
+        no_switch = counts.summary()
+        self.assertEqual(no_switch["switch_rate"], 0.)
+        self.assertEqual(no_switch["below_six_percent"], 0)
+        self.assertIsNone(no_switch["mean_switched_probability"])
+        self.assertIsNone(no_switch["below_six_percent_rate"])
+
+    def test_rotation_counts_preserve_actions_and_accumulate_across_batches(self):
+        class State:
+            def encode_obs(self, version, kan):
+                return np.array([[0.], [float(kan)]]), None
+
+        def q_values(phi, mask):
+            q = torch.full(mask.shape, -torch.inf)
+            q[:, :2] = torch.tensor([1., .96])
+            return q
+
+        native = SimpleNamespace(state=SimpleNamespace(PlayerState=lambda seat: State()))
+        engine = SimpleNamespace(version=4, is_oracle=False, boltzmann_epsilon=0,
+                                 enable_amp=False, device="cpu", dqn=q_values,
+                                 brain=lambda x: x[:, 0])
+        obs = np.zeros((4, 2, 37), dtype=np.float32)
+        obs[:, 0, 1] = [.1, .4, 0., .1]
+        obs[3, 1, :] = 1  # kan selection, excluded despite a qualifying score
+        masks = np.zeros((4, 46), dtype=bool)
+        masks[:, :2] = True
+
+        def run(counts):
+            install(engine, torch.nn.Identity(), native, counts)
+            return [engine._react_batch(obs[:1], masks[:1], None),
+                    engine._react_batch(obs[1:], masks[1:], None)]
+
+        reference = run(None)
+        self.assertEqual([batch[0] for batch in reference], [[1], [1, 0, 0]])
+        counts = RotationCounts("cpu")
+        self.assertEqual(run(counts), reference)
+        legacy = dict(eligible=0, switches=0, probability_sum=0., below_six_percent=0)
+        self.assertEqual(run(legacy), reference)
+        summary = counts.summary()
+        for key, value in legacy.items():
+            self.assertAlmostEqual(summary[key], value)
+        self.assertEqual((summary["eligible"], summary["switches"]), (3, 2))
+        self.assertAlmostEqual(summary["switch_rate"], 2 / 3)
+        self.assertEqual(summary["below_six_percent"], 1)
+        self.assertEqual(summary["below_six_percent_rate"], .5)
+        expected = np.mean(1 / (1 + 19 * np.exp(-np.array([.1, .4]))))
+        self.assertAlmostEqual(summary["mean_switched_probability"], expected)
 
     def test_first_trigger_zero_and_complete_audit(self):
         def events():

@@ -91,10 +91,11 @@ with `weight = 0`, behavior is identical to upstream.
 cd ~/Mortal && patch -p1 < /path/to/TanyaoDojo/patches/anchor_train.patch
 ```
 
-λ (i.e. `[anchor] weight`) is the main knob of this scheme, not an incidental decimal: at λ=0.5 the anchor pins the
-policy in place, and about 40 hours of training give a 12k pairing of only `+0.19` (z=0.33); relaxed to 0.2, it reaches
-`+1.56` (z=2.37) in 9 hours. Config: [`configs/online_selfplay.toml`](configs/online_selfplay.toml);
-interpretation: [RESULTS.md](RESULTS.md).
+On the original 12k comparison, C392k (weight 0.5) gained +0.19 over rl1_best. After the weight
+changed to 0.2, the final C′ checkpoint scored +1.56 relative to C392k. Three subsequent attempts
+failed to reproduce the jump. Treat the weight as an experiment
+setting. Compare the [training config](configs/online_selfplay.toml) with the
+[replay results](patches/cprime_replay/README.md) before budgeting another run.
 
 ### 3.2 Experiment patches
 
@@ -197,5 +198,72 @@ For an arena run, add `--rotation-head "$output/rotate.pth"` or `--rotation-head
 to the Mortal challenger command with `--amp off`. Use the same base checkpoint for all three arms.
 Omit the head to run the frozen reference. The switch uses a log-odds increment of at least
 `log(1.1)` on the near-tie subset. This is a deterministic action rule. A small change to the
-training probability can trigger a full switch, so measure switching frequency and compare both
+fitted head's runner-up probability can trigger a full switch, so measure switching frequency and compare both
 heads to the base on fresh walls before considering a benchmark.
+
+With `--rotation-head`, the runner prints a `rotation_head` JSON object at the end of the run.
+With `--record-provenance`, the same object is included in `run.json`. It counts challenger
+decisions across all iterations. Each rate uses a count of decisions as its denominator.
+
+| Field | Meaning |
+| --- | --- |
+| `eligible`, `switches` | Eligible near ties and the subset switched to the runner-up |
+| `switch_rate` | Switches divided by eligible decisions |
+| `probability_sum`, `mean_switched_probability` | Sum and mean of the fitted head's runner-up probability on switched decisions |
+| `below_six_percent`, `below_six_percent_rate` | Count and fraction of switches where that probability was below 0.06 |
+
+A mean or rate with a zero denominator is `null`. The 5% exploration prior and the 1.1 odds
+multiplier imply a fitted probability of about 5.47% at the deterministic switch threshold.
+A high switch rate alongside a low mean probability is a reason to inspect the deployment rule.
+
+## 8. Recompute the riichi screens
+
+From the repository root, use Python 3.10 or later. This check uses the standard library alone.
+
+```bash
+python3 jax_rl/mjai_bot/riichi_screen.py --published
+```
+
+The [three summaries](artifacts/riichi_screens.json) store the number of wall groups, triggers,
+native declarations, individually audited triggers and unanimous triggers outside audits.
+The arrays `switches`, `sums` and `squares` use the same order throughout.
+
+1. Candidate minus pooled head.
+2. Candidate minus native policy.
+3. Pooled head minus native policy.
+
+For each contrast, `switches` counts different actions even when they lead to identical payoffs.
+`sums` and `squares` accumulate the mean difference per four-seat wall and its square.
+For example, a +45 change in one rotation and zero in the other three adds 11.25 to the sum
+and 126.5625 to the sum of squares. See [the experiments](RESULTS.md#december-2026-riichi-declaration-screens)
+for the two primary thresholds and the role of the third, descriptive contrast.
+
+A panel that misses any coverage requirement reports `insufficient_coverage`. The tool only
+makes a `replicate` or `close` decision when coverage is sufficient.
+
+### Check a local panel
+
+Use 3,200 complete, consecutive wall records in ascending order, one JSON object per line.
+Supply the expected first seed and diagnostic key independently. The fixed benchmark key is reserved.
+
+```bash
+python3 jax_rl/mjai_bot/riichi_screen.py --walls "$local_panel" --first "$first" --seed-key "$key"
+```
+
+One illustrative record follows. The four slots are the challenger's seats 0 through 3 in order.
+
+```json
+{"seed":0,"key":12345,"seats":[{"candidate":0,"pooled":1,"native":1,"points":[45,0],"native_verified":true,"audited":true},null,null,null]}
+```
+
+- Use `0` for declaring riichi and `1` for staying silent. `points` holds the terminal placement
+  points of those two continuations in that order.
+- Mark `native_verified` true only after matching the native successor and terminal scores to
+  the original game. Mark `audited` true after individual checks of both branches. Use
+  [the shared wall hash](jax_rl/mjai_bot/replay_checks.py) and check all control discrepancies.
+- `null` means the rotation finished without a trigger. Treat a missing or failed replay as an error.
+  The scorer checks coverage and the reported audit flags. The producer must verify legality,
+  the first-trigger rule and the actual replay logs before exporting records.
+
+The script only scores complete panels. A `replicate` decision calls for a fresh independent screen.
+Keep diagnostic games separate from the fixed 4k, 12k and 100k evaluations.

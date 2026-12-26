@@ -1,0 +1,32 @@
+{
+  "Split agreement": {
+    "groups": 3200,
+    "triggers": 4401,
+    "native_riichi": 2125,
+    "audited": 258,
+    "skippable": 3377,
+    "switches": [354, 452, 806],
+    "sums": [-78.75, 303.75, 382.5],
+    "squares": [120867.1875, 163139.0625, 285778.125]
+  },
+  "No explicit prior": {
+    "groups": 3200,
+    "triggers": 4350,
+    "native_riichi": 2146,
+    "audited": 261,
+    "skippable": 2804,
+    "switches": [596, 1363, 769],
+    "sums": [22.5, -978.75, -1001.25],
+    "squares": [182250, 426895.3125, 247935.9375]
+  },
+  "Context interactions": {
+    "groups": 3200,
+    "triggers": 4337,
+    "native_riichi": 2154,
+    "audited": 262,
+    "skippable": 3202,
+    "switches": [304, 820, 742],
+    "sums": [258.75, 236.25, -22.5],
+    "squares": [115298.4375, 286410.9375, 255403.125]
+  }
+}

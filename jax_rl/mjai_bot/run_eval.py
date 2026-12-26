@@ -9,6 +9,7 @@ R4 评测入口:LeanJax(挑战者,mjai-log 引擎)vs Mortal v4(冠军)1v3 复式
 """
 from __future__ import annotations
 import argparse
+import json
 import os
 import sys
 import time
@@ -160,12 +161,14 @@ def main():
                "torch_version": str(torch.__version__)}
     cap_gpu_mem(args.device)
     cham = load_champion(args.champion, args.device, args.amp)
+    rotation_counts = None
     if args.challenger_type == "mortal":
         chal = load_champion(args.params, args.device, args.amp)
         chal.name = args.challenger_name or "challenger"
         if args.rotation_head:
-            from rotation_policy import install, load_head
-            install(chal, load_head(args.rotation_head, args.device), libriichi)
+            from rotation_policy import RotationCounts, install, load_head
+            rotation_counts = RotationCounts(chal.device)
+            install(chal, load_head(args.rotation_head, args.device), libriichi, rotation_counts)
     elif args.challenger_type == "ensemble":
         chal = EnsembleEngine([load_champion(p, args.device, args.amp) for p in args.params.split(",")],
                               name=args.challenger_name or "ensemble")
@@ -203,6 +206,11 @@ def main():
         if isinstance(chal, EnsembleEngine):
             print(f"[iter {i}] ensemble differs from member 0 on {chal.disagree_count}/{chal.decision_count} "
                   f"engine decisions", flush=True)
+    if rotation_counts is not None:
+        summary = rotation_counts.summary()
+        print("rotation_head", json.dumps(summary, sort_keys=True, allow_nan=False), flush=True)
+        if run is not None:
+            run["rotation_head"] = summary
     if run is not None:
         if total.sum() != 4 * run["groups"]:
             raise ValueError("Arena returned an incomplete placement histogram")

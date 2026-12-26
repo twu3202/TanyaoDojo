@@ -1,6 +1,10 @@
 # artifacts
 
-Local analysis tables that can be regenerated from logs you have permission to use.
+[riichi_screens.json](riichi_screens.json) contains aggregate counts and paired wall moments from
+three completed self-generated panels. [Recompute their intervals](../SETUP.md#8-recompute-the-riichi-screens)
+without game logs or model weights.
+
+Build the following local feature table only from logs you have permission to use.
 
 | File | Contents | Built by |
 | --- | --- | --- |

@@ -37,6 +37,37 @@ def proposals(obs, mask, phi, q, head, channel):
     return greedy, runner, eligible, switch, torch.sigmoid(LOG_PRIOR + delta)
 
 
+class RotationCounts:
+    """Accumulate decision counts on-device. Only summary() reads them back."""
+
+    def __init__(self, device):
+        # MPS lacks FP64. Use double precision for long CPU and CUDA runs.
+        dtype = torch.float32 if torch.device(device).type == "mps" else torch.float64
+        self.totals = torch.zeros(4, dtype=dtype, device=device)
+
+    def update(self, eligible, switch, probability):
+        # Avoid variable-size indexing and scalar transfers on every inference batch.
+        self.totals.add_(torch.stack((
+            eligible.sum(),
+            switch.sum(),
+            torch.where(switch, probability, 0.).sum(dtype=self.totals.dtype),
+            (switch & (probability < .06)).sum(),
+        )))
+
+    def summary(self):
+        """Report switches per eligible decision and fitted probabilities among switches."""
+        eligible, switches, probability_sum, low = self.totals.tolist()
+        return {
+            "eligible": int(eligible),
+            "switches": int(switches),
+            "switch_rate": switches / eligible if eligible else None,
+            "probability_sum": probability_sum,
+            "mean_switched_probability": probability_sum / switches if switches else None,
+            "below_six_percent": int(low),
+            "below_six_percent_rate": low / switches if switches else None,
+        }
+
+
 def install(engine, head, native, counts=None):
     """Preserve native inference and rule guards, modifying only the top-two selection."""
     if engine.version != 4 or engine.is_oracle or engine.boltzmann_epsilon != 0 or engine.enable_amp:
@@ -50,7 +81,10 @@ def install(engine, head, native, counts=None):
         phi = engine.brain(x)
         q = engine.dqn(phi, mask)
         greedy, runner, eligible, switch, prob = proposals(x, mask, phi, q, head, channel)
-        if counts is not None:
+        if isinstance(counts, RotationCounts):
+            counts.update(eligible, switch, prob)
+        elif counts is not None:
+            # Preserve the original dictionary API for external diagnostic scripts.
             counts["eligible"] += int(eligible.sum())
             counts["switches"] += int(switch.sum())
             counts["probability_sum"] += float(prob[switch].sum())

@@ -473,8 +473,13 @@ our own pipeline's best is still 100k −0.64 (tpt 408k).
 
 Counting dangerous tiles (`diag_dealin.py` / `diag_pushfold.py` / `diag_compound.py`) can split out pieces such as "pushing too much" and "running out of genbutsu early",
 but cannot put a price on them. So we switched to **counterfactual rollouts**: the walls in the libriichi arena are determined by the seed recorded in the log, so any evaluation log can be branched on the **true wall**
-at any decision point, replacing our action with v4's and letting v4 play on; a telescoping identity splits "our actual result − v4 playing our seat the whole way" exactly into the individual disagreement points
-(the tooling lives in a separate evaluation module, [riichi-eval](https://github.com/twu3202/riichi-eval), AGPL-3.0). tpt 408k, 100k games, 1.32M disagreement points (hand horizon, priced by the GRP):
+at any decision point, replacing our action with v4's and letting v4 play on. With full terminal returns,
+the differences telescope to the gap between our actual result and v4 playing our seat throughout.
+Here we stopped at the hand boundary and used GRP estimates for unfinished games, so the decomposition
+is approximate. See [riichi-eval](https://github.com/twu3202/riichi-eval) for the replay tools.
+
+These are selected categories from 1.32M disagreement points across 100k games with tpt 408k.
+The total includes categories omitted here.
 
 | Decision type | pt/hanchan |
 |---|---|
@@ -487,9 +492,14 @@ at any decision point, replacing our action with v4's and letting v4 play on; a 
 | Ordinary tile choice (72% of disagreements) | +0.043 ± 0.344 |
 | **Total** | **−0.433 ± 0.404** (measured −0.637 ± 0.458) |
 
-**Push/fold and riichi judgment account for about half; ordinary tile choice is zero**. On a **raw-point** basis the same category points the opposite way (not declaring riichi earns more raw points but loses more placement points),
+### Step 0 interpretation
+
+Push/fold and riichi decisions stood out in this hand-level decomposition. The ordinary tile estimate
+(+0.043 ± 0.344) was compatible with substantial effects in either direction. The GRP proxy total and
+the direct terminal score use different endpoints. For the riichi decision, raw table points and placement
+points can even point in opposite directions (staying silent earned more raw points but fewer placement points),
 so raw-point diagnostics would point in the wrong direction. Lineage comparison (same tool): the offline v11 pushes and folds symmetrically (0.30 times per game each), while rl1_best pushes 0.56 times per game at −0.36 —
-**the excess pushing was created by online RL**; v4b, started from v4, is not negative in any category (negative control).
+the observed excess pushing appeared in the online checkpoint; v4b, started from v4, is not negative in any category (negative control).
 
 Two targeted fixes both failed:
 
@@ -891,3 +901,67 @@ variant added tile-specific public observation features while keeping the model 
 Log-loss reduction is control minus variant and the intervals use wall groups as the unit. The added feature
 block missed the calibration gate on both panels. This experiment measured immediate risk prediction, and no
 placement-strength benchmark was run for the variant.
+
+## December 2026 riichi declaration screens
+
+Should the challenger declare riichi or stay silent when both choices discard the same tile?
+We froze tpt 408k and its three unmodified Mortal v4 opponents. Each screen tested a single change
+to a pooled decision head. **None met both thresholds for replication.** The last fixed 100k
+score for tpt 408k remains −0.637 ± 0.458.
+
+### What changed
+
+The native policy chooses greedily. The pooled head fits a ridge regression to paired differences
+in the estimated value at the next hand opening, using terminal placement points if the game ends.
+It uses 20 standardized features available to the player, including the signed and absolute Q gap.
+The training sample contains two disjoint sets of 1,800 self-generated four-seat groups. The intercept
+is unpenalized. The ridge penalty is 0.25 times the number of training decisions.
+
+| Candidate | Single change from the pooled head |
+| --- | --- |
+| Split agreement | Use the pooled choice only when both heads trained on separate halves also choose it. Otherwise keep the native choice. |
+| No explicit prior | Remove the fixed signed Q gap × 90 / 2.39 from both the regression offset and the prediction. Keep both Q-gap features. |
+| Context interactions | Append 12 products of standardized features. Cross hand dora count, number of winning tile types and the single-type wait indicator with turn, dealer status, rank and number of opponents in riichi. |
+
+### What the scores measure
+
+We took the first eligible closed-hand decision in each rotation. The greedy discard without riichi
+had to be the only possible discard after declaring riichi, with the same red-tile and draw/discard
+status. The absolute Q gap had to be at most 0.30. We replayed both choices through the end of
+the hanchan on the same wall. After that one intervention, the challenger resumed its native policy.
+The runs used greedy FP32 inference with AMP and TF32 disabled. We rechecked close action ties
+(gap at most 0.0001) individually for the challenger.
+
+Each row below uses **3,200 fresh wall groups**. For each contrast, add the four seat differences
+in terminal placement points and divide by four. A seat without a trigger contributes zero.
+The interval is the mean ± 1.96 sample standard errors across the wall means. These nominal 95%
+intervals describe a single intervention. A strength comparison needs a separate full-policy run.
+
+| Candidate | Triggers | Changes vs pooled / native | Candidate − pooled (95% CI) | Candidate − native (95% CI) |
+| --- | ---: | ---: | ---: | ---: |
+| Split agreement | 4,401 | 354 / 452 | −0.0246 [−0.2376, +0.1884] | +0.0949 [−0.1525, +0.3423] |
+| No explicit prior | 4,350 | 596 / 1,363 | +0.0070 [−0.2545, +0.2686] | −0.3059 [−0.7060, +0.0943] |
+| Context interactions | 4,337 | 304 / 820 | +0.0809 [−0.1271, +0.2889] | +0.0738 [−0.2540, +0.4017] |
+
+The coverage requirements were at least 2,500 triggers, 500 in each native direction, 200 changes
+against the pooled head and 300 against native play. All three screens met them. Replication also
+required at least +0.40 against the pooled head and +0.35 against the native policy, with both lower
+bounds above zero. Even the upper bounds against the pooled head fell below +0.40. The native
+comparisons use different walls across rows, so the table cannot rank the candidates against one another.
+
+### Replay cost
+
+We audited both branches on every trigger from hash-selected walls and on control discrepancies.
+Across the three screens, 258, 261 and 262 triggers received these individual checks, respectively.
+There were no recorded disagreements between batched and individual outcomes in those checks.
+
+On 9,383 of the 13,088 triggers, all three policies chose the same action and no audit was required.
+Each of those triggers contributes exactly zero to every paired contrast. A future evaluator could
+keep the native control and omit the unused alternative there. This accounts for 35.85% of the
+26,176 initial branch requests. The runs here executed both branches. The count excludes fixture
+generation and individual audit replays. A change in batch composition can affect close ties, so
+any implementation must verify the wall-level differences and measure elapsed time separately.
+
+The [published aggregates](artifacts/riichi_screens.json) contain the sums and sums of squares
+of wall means. [Recompute the intervals](SETUP.md#8-recompute-the-riichi-screens) using Python
+alone. This checks the arithmetic. The underlying games and weights stay outside the repository.
